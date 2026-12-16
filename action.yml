@@ -52,7 +52,7 @@ runs:
         echo "${tmp_dir}" >> "$GITHUB_PATH"
         "${tmp_dir}/valmatik" --version
 
-    - name: Run ValMatik X-Ray validation
+    - name: Run ValMatik validation
       shell: bash
       env:
         VM_FILES: ${{ inputs.files }}
@@ -77,7 +77,7 @@ runs:
           for f in $pattern; do
             matched=$((matched + 1))
             echo "Validating ${f}..."
-            if ! valmatik xray "$f" "${args[@]}"; then
+            if ! valmatik validate "$f" "${args[@]}"; then
               failed=$((failed + 1))
             fi
           done

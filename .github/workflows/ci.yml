@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          out=$(valmatik xray tests/invalid.xml --sch tests/total.sch --format json)
+          out=$(valmatik validate tests/invalid.xml --sch tests/total.sch --format json)
           rc=$?
           set -e
           echo "$out"
