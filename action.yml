@@ -18,13 +18,13 @@ inputs:
     required: false
     default: ""
   format:
-    description: "Output format for valmatik xray: github, pretty, json, sarif, html."
+    description: "Output format for valmatik validate: github, pretty, json, sarif, html."
     required: false
     default: "github"
   version:
-    description: "ValMatik release version tag to download (e.g., v1.1.0 or v1.1.1)."
+    description: "ValMatik release version tag to download (e.g., v1.1.1)."
     required: false
-    default: "v1.1.0"
+    default: "v1.1.1"
 
 runs:
   using: "composite"
@@ -35,18 +35,37 @@ runs:
         VM_VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
+        if [[ ! "$VM_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+          echo "::error::Invalid version tag: ${VM_VERSION}"
+          exit 1
+        fi
+        os=$(uname -s)
         arch=$(uname -m)
-        case "$arch" in
-          x86_64)  asset="valmatik-linux-x86_64.tar.gz" ;;
-          aarch64|arm64) asset="valmatik-linux-aarch64.tar.gz" ;;
-          *) echo "::error::Unsupported runner architecture: $arch"; exit 1 ;;
+        case "${os}:${arch}" in
+          Linux:x86_64)         asset="valmatik-linux-x86_64.tar.gz" ;;
+          Linux:aarch64|Linux:arm64) asset="valmatik-linux-aarch64.tar.gz" ;;
+          Darwin:arm64|Darwin:aarch64) asset="valmatik-macos-aarch64.tar.gz" ;;
+          *) echo "::error::Unsupported runner platform: ${os}/${arch}"; exit 1 ;;
         esac
         tmp_dir="${RUNNER_TEMP}/valmatik-${VM_VERSION}"
         mkdir -p "$tmp_dir"
         base_url="https://github.com/valmatik/valmatik/releases/download/${VM_VERSION}"
         curl -fsSL "${base_url}/${asset}" -o "${tmp_dir}/${asset}"
         curl -fsSL "${base_url}/SHA256SUMS.txt" -o "${tmp_dir}/SHA256SUMS.txt"
-        (cd "$tmp_dir" && grep " ${asset}\$" SHA256SUMS.txt | sha256sum -c -)
+        expected=$(awk -v a="$asset" '$2 == a { print $1 }' "${tmp_dir}/SHA256SUMS.txt")
+        if [ -z "$expected" ]; then
+          echo "::error::Missing checksum entry for ${asset} in SHA256SUMS.txt"
+          exit 1
+        fi
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual=$(sha256sum "${tmp_dir}/${asset}" | awk '{print $1}')
+        else
+          actual=$(shasum -a 256 "${tmp_dir}/${asset}" | awk '{print $1}')
+        fi
+        if [ "$actual" != "$expected" ]; then
+          echo "::error::SHA-256 mismatch for ${asset}: expected ${expected}, got ${actual}"
+          exit 1
+        fi
         tar -xzf "${tmp_dir}/${asset}" -C "$tmp_dir"
         chmod +x "${tmp_dir}/valmatik"
         echo "${tmp_dir}" >> "$GITHUB_PATH"
@@ -67,14 +86,23 @@ runs:
           args+=(--xsd "$VM_XSD")
         fi
         if [ -n "$VM_SCH" ]; then
-          for s in $VM_SCH; do
+          set -f
+          read -r -a sch_items <<< "$VM_SCH"
+          set +f
+          for s in "${sch_items[@]}"; do
             args+=(--sch "$s")
           done
         fi
+        set -f
+        read -r -a patterns <<< "$VM_FILES"
+        set +f
         matched=0
         failed=0
-        for pattern in $VM_FILES; do
-          for f in $pattern; do
+        for pattern in "${patterns[@]}"; do
+          # shellcheck disable=SC2206
+          files=( $pattern )
+          for f in "${files[@]}"; do
+            [ -f "$f" ] || continue
             matched=$((matched + 1))
             echo "Validating ${f}..."
             if ! valmatik validate "$f" "${args[@]}"; then

@@ -17,7 +17,7 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: valmatik/validate-action@v1
         with:
           files: "fixtures/*.xml"
@@ -33,7 +33,7 @@ jobs:
 | `schematron` | No | `""` | Space-separated `.sch` rule files passed via `--sch`. |
 | `xsd` | No | `""` | Optional W3C XSD 1.0 schema path passed via `--xsd`. |
 | `format` | No | `github` | Output format (`github`, `pretty`, `json`, `sarif`, `html`). |
-| `version` | No | `v1.1.0` | Pinned `valmatik/valmatik` release tag. |
+| `version` | No | `v1.1.1` | Pinned `valmatik/valmatik` release tag. |
 
 ## License
 
