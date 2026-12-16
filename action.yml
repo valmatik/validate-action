@@ -1,0 +1,93 @@
+name: "ValMatik E-Invoice Validation"
+description: "Validate EN 16931, Peppol BIS 3.0/3.1, and custom XSD/Schematron e-invoices with zero-dependency Rust ValMatik CLI."
+author: "Can Matik"
+branding:
+  icon: "check-circle"
+  color: "green"
+
+inputs:
+  files:
+    description: "Space-separated file paths or glob patterns of XML / PDF/A-3 invoices to validate."
+    required: true
+  schematron:
+    description: "Optional space-separated Schematron (.sch) rule paths passed via --sch."
+    required: false
+    default: ""
+  xsd:
+    description: "Optional W3C XSD 1.0 schema path passed via --xsd."
+    required: false
+    default: ""
+  format:
+    description: "Output format for valmatik xray: github, pretty, json, sarif, html."
+    required: false
+    default: "github"
+  version:
+    description: "ValMatik release version tag to download (e.g., v1.1.0 or v1.1.1)."
+    required: false
+    default: "v1.1.0"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Download and verify ValMatik CLI
+      shell: bash
+      env:
+        VM_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        arch=$(uname -m)
+        case "$arch" in
+          x86_64)  asset="valmatik-linux-x86_64.tar.gz" ;;
+          aarch64|arm64) asset="valmatik-linux-aarch64.tar.gz" ;;
+          *) echo "::error::Unsupported runner architecture: $arch"; exit 1 ;;
+        esac
+        tmp_dir="${RUNNER_TEMP}/valmatik-${VM_VERSION}"
+        mkdir -p "$tmp_dir"
+        base_url="https://github.com/valmatik/valmatik/releases/download/${VM_VERSION}"
+        curl -fsSL "${base_url}/${asset}" -o "${tmp_dir}/${asset}"
+        curl -fsSL "${base_url}/SHA256SUMS.txt" -o "${tmp_dir}/SHA256SUMS.txt"
+        (cd "$tmp_dir" && grep " ${asset}\$" SHA256SUMS.txt | sha256sum -c -)
+        tar -xzf "${tmp_dir}/${asset}" -C "$tmp_dir"
+        chmod +x "${tmp_dir}/valmatik"
+        echo "${tmp_dir}" >> "$GITHUB_PATH"
+        "${tmp_dir}/valmatik" --version
+
+    - name: Run ValMatik X-Ray validation
+      shell: bash
+      env:
+        VM_FILES: ${{ inputs.files }}
+        VM_SCH: ${{ inputs.schematron }}
+        VM_XSD: ${{ inputs.xsd }}
+        VM_FORMAT: ${{ inputs.format }}
+      run: |
+        set -euo pipefail
+        shopt -s nullglob globstar
+        args=(--format "$VM_FORMAT")
+        if [ -n "$VM_XSD" ]; then
+          args+=(--xsd "$VM_XSD")
+        fi
+        if [ -n "$VM_SCH" ]; then
+          for s in $VM_SCH; do
+            args+=(--sch "$s")
+          done
+        fi
+        matched=0
+        failed=0
+        for pattern in $VM_FILES; do
+          for f in $pattern; do
+            matched=$((matched + 1))
+            echo "Validating ${f}..."
+            if ! valmatik xray "$f" "${args[@]}"; then
+              failed=$((failed + 1))
+            fi
+          done
+        done
+        if [ "$matched" -eq 0 ]; then
+          echo "::error::No files matched input pattern: ${VM_FILES}"
+          exit 1
+        fi
+        if [ "$failed" -gt 0 ]; then
+          echo "::error::${failed} of ${matched} document(s) failed validation."
+          exit 1
+        fi
+        echo "All ${matched} document(s) passed ValMatik validation."

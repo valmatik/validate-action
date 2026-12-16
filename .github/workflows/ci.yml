@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  self-test:
+    name: Smoke-test validate-action on valid & invalid synthetic XML
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Valid invoice passes
+        uses: ./
+        with:
+          files: "tests/valid.xml"
+          schematron: "tests/total.sch"
+          format: "github"
+
+      - name: Invalid invoice fails with BR-CO-10
+        shell: bash
+        run: |
+          set +e
+          out=$(valmatik xray tests/invalid.xml --sch tests/total.sch --format json)
+          rc=$?
+          set -e
+          echo "$out"
+          test "$rc" -ne 0
+          echo "$out" | grep -q 'BR-CO-10'
